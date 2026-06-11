@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!--
+    ══════════════════════════════════════════════════════════════════
+    LAUNCH CHECKLIST — CSP UPDATE REQUIRED BEFORE GOING LIVE
+    ══════════════════════════════════════════════════════════════════
+    When the real AdSense tag is inserted into #ad-container,
+    change the script-src directive below from:
+
+        script-src 'self';
+
+    to:
+
+        script-src 'self' https://pagead2.googlesyndication.com;
+
+    This is intentionally omitted now — the placeholder ad slot has
+    no external scripts, so the strict 'self'-only policy is correct
+    until the real tag goes in. Do NOT add the domain before then.
+    ══════════════════════════════════════════════════════════════════
+  -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'self';
+    script-src 'self';
+    style-src 'self';
+    img-src 'self' blob: data:;
+    worker-src 'self' blob:;
+    connect-src 'none';
+    frame-src https://googleads.g.doubleclick.net https://tpc.googlesyndication.com
+              https://www.google.com https://pagead2.googlesyndication.com;
+  ">
+  <title>Free Photo Culler</title>
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       PANEL 1 — Left Sidebar
+  ═══════════════════════════════════════════════════════════════════ -->
+  <aside id="panel-sidebar">
+
+    <header class="sidebar-header">
+      <div class="logo">Free Photo Culler</div>
+      <div class="credit">Made by Potomac Photography</div>
+    </header>
+
+    <!-- Star-rating filter lists: 5★ → 1★ -->
+    <nav id="star-filters">
+      <div class="star-group">
+        <button class="star-filter-btn" data-stars="5">
+          <span class="stars">★★★★★</span><span class="count" id="count-5">[0]</span>
+        </button>
+        <div class="mini-strip" id="mini-strip-5"></div>
+      </div>
+      <div class="star-group">
+        <button class="star-filter-btn" data-stars="4">
+          <span class="stars">★★★★☆</span><span class="count" id="count-4">[0]</span>
+        </button>
+        <div class="mini-strip" id="mini-strip-4"></div>
+      </div>
+      <div class="star-group">
+        <button class="star-filter-btn" data-stars="3">
+          <span class="stars">★★★☆☆</span><span class="count" id="count-3">[0]</span>
+        </button>
+        <div class="mini-strip" id="mini-strip-3"></div>
+      </div>
+      <div class="star-group">
+        <button class="star-filter-btn" data-stars="2">
+          <span class="stars">★★☆☆☆</span><span class="count" id="count-2">[0]</span>
+        </button>
+        <div class="mini-strip" id="mini-strip-2"></div>
+      </div>
+      <div class="star-group">
+        <button class="star-filter-btn" data-stars="1">
+          <span class="stars">★☆☆☆☆</span><span class="count" id="count-1">[0]</span>
+        </button>
+        <div class="mini-strip" id="mini-strip-1"></div>
+      </div>
+    </nav>
+
+    <!-- Workflow steps -->
+    <div class="steps">
+      <button id="btn-select-folder" class="step-btn">Step 1<br>Select Folder</button>
+      <button id="btn-output-method" class="step-btn" disabled>Step 2<br>Choose Your Output Method</button>
+      <button id="btn-start-culling" class="step-btn" disabled>Step 3<br>Start Culling :)</button>
+    </div>
+
+    <!-- Collapsible hotkey instructions (Figure 3) -->
+    <details id="instructions-panel">
+      <summary>Instructions <span class="expand-hint">(click to expand)</span></summary>
+      <div class="hotkeys">
+        <p><strong>Scoring:</strong> 1–5</p>
+        <p><strong>Skip:</strong> Right Arrow</p>
+        <p><strong>Back:</strong> Left Arrow</p>
+        <p><strong>Zoom in:</strong> +</p>
+        <p><strong>Zoom Out:</strong> –</p>
+        <p><strong>Reset View:</strong> 0</p>
+        <p><strong>Review only Certain Score:</strong> Select stars on side bar</p>
+        <p><strong>Finished Cull Options:</strong> "Output Methods" lists options</p>
+        <p><strong>Compare:</strong> Select Images check box to view at same time</p>
+      </div>
+    </details>
+
+    <button id="btn-clear-progress">Clear saved progress</button>
+    <div id="status-banner" hidden></div>
+
+  </aside>
+
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       PANEL 2 — Main Image Preview
+  ═══════════════════════════════════════════════════════════════════ -->
+  <main id="panel-main">
+
+    <!-- Landing state: drag-drop / pick folder -->
+    <div id="drop-zone">
+      <div class="drop-instructions">
+        <p>Drag a folder of RAF files here</p>
+        <p>— or —</p>
+        <button id="btn-pick-folder">Select Folder</button>
+      </div>
+    </div>
+
+    <!-- Culling state (hidden until folder loaded) -->
+    <div id="preview-container" hidden>
+
+      <!-- Header bar: filename + action buttons -->
+      <div id="preview-header">
+        <span id="image-filename"></span>
+        <div class="preview-controls">
+          <button id="btn-info"       title="Image information (i)">&#9432;</button>
+          <button id="btn-fullscreen" title="Full screen (f)">&#x26F6;</button>
+        </div>
+      </div>
+
+      <!-- Body: image area (left) + info panel (right, slide-in) -->
+      <div id="preview-body">
+
+        <div id="preview-left">
+          <!-- Single-image view -->
+          <div id="preview-wrapper">
+            <img id="preview-img" src="" alt="Current photo preview">
+          </div>
+          <!-- Comparison view: shown when 2+ checkboxes are checked -->
+          <div id="compare-view" hidden></div>
+          <!-- Star rating below image -->
+          <div id="preview-rating">
+            <button class="star-btn" data-value="1">&#9734;</button>
+            <button class="star-btn" data-value="2">&#9734;</button>
+            <button class="star-btn" data-value="3">&#9734;</button>
+            <button class="star-btn" data-value="4">&#9734;</button>
+            <button class="star-btn" data-value="5">&#9734;</button>
+          </div>
+          <!-- Zoom navigator: visible only while zoomed past fit -->
+          <div id="zoom-nav" hidden>
+            <img id="zoom-nav-img" alt="" draggable="false">
+            <div id="zoom-nav-box"></div>
+          </div>
+        </div>
+
+        <!-- Info / EXIF panel (hidden by default, appears right of image) -->
+        <div id="info-panel" hidden>
+          <div id="info-content"></div>
+        </div>
+
+      </div><!-- #preview-body -->
+
+      <!-- Zoom +/- (bottom-right of image area) -->
+      <div id="zoom-controls">
+        <button id="btn-zoom-in"  title="Zoom in (+)">+</button>
+        <button id="btn-zoom-out" title="Zoom out (–)">&#8722;</button>
+      </div>
+
+    </div><!-- #preview-container -->
+
+  </main>
+
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       PANEL 3 — Thumbnail Strip
+  ═══════════════════════════════════════════════════════════════════ -->
+  <section id="panel-strip">
+    <!-- Slider on top-left per spec -->
+    <div id="strip-toolbar">
+      <input type="range" id="strip-zoom" min="2" max="14" value="7" aria-label="Images displayed">
+      <label for="strip-zoom" id="strip-zoom-label">7 images</label>
+      <button id="btn-deselect-all" hidden>Deselect All</button>
+    </div>
+    <div id="thumb-container" role="list" aria-label="Photo thumbnails"></div>
+  </section>
+
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       PANEL 4 — Advertisement banner (isolated container).
+       Ad code is completely isolated from file-handling code.
+       Real AdSense tag inserted here at launch — placeholder only.
+  ═══════════════════════════════════════════════════════════════════ -->
+  <footer id="panel-ad">
+    <div class="ad-toprow">
+      <span class="ad-label">Advertisement</span>
+      <a href="legal.html" class="legal-link" target="_blank" rel="noopener noreferrer">Privacy &amp; Legal</a>
+    </div>
+    <div id="ad-container">
+      <span class="ad-placeholder">Ad space — Google AdSense tag added at launch</span>
+    </div>
+  </footer>
+
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       Full-screen carousel overlay (Figure 5)
+       No ad banner per spec.
+  ═══════════════════════════════════════════════════════════════════ -->
+  <div id="fullscreen-overlay" hidden role="dialog" aria-label="Full screen view" aria-modal="true">
+
+    <button id="btn-exit-fullscreen" title="Exit (Esc)">&#10005;</button>
+
+    <!-- Left/right nav arrows -->
+    <button id="btn-fs-prev" class="fs-nav-btn fs-prev" aria-label="Previous">&#8249;</button>
+    <button id="btn-fs-next" class="fs-nav-btn fs-next" aria-label="Next">&#8250;</button>
+
+    <!-- Carousel: current image front-and-center, adjacent stacked behind -->
+    <div id="fullscreen-carousel"></div>
+
+    <!-- Star rating below main image -->
+    <div id="fullscreen-rating">
+      <button class="star-btn fs-star" data-value="1">&#9734;</button>
+      <button class="star-btn fs-star" data-value="2">&#9734;</button>
+      <button class="star-btn fs-star" data-value="3">&#9734;</button>
+      <button class="star-btn fs-star" data-value="4">&#9734;</button>
+      <button class="star-btn fs-star" data-value="5">&#9734;</button>
+    </div>
+
+    <!-- Comparison View Panel (bottom-right, Figure 5) -->
+    <div id="fs-compare-panel" hidden>
+      <div class="fs-compare-header">Comparison View</div>
+      <div id="fs-compare-images"></div>
+    </div>
+
+  </div>
+
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       First-run notice (shown once, dismissed to localStorage)
+  ═══════════════════════════════════════════════════════════════════ -->
+  <div id="first-run-modal" class="modal-overlay fr-overlay" hidden role="dialog" aria-label="Welcome notice" aria-modal="true">
+    <div class="modal-box fr-box">
+      <div class="modal-header">
+        <span class="modal-title">Welcome to Free Photo Culler</span>
+      </div>
+      <div class="modal-body">
+        <div class="modal-section fr-section">
+          <p class="fr-line">
+            <strong>Your photos never leave your computer.</strong>
+            All culling happens entirely in your browser &mdash; nothing is uploaded or transmitted anywhere.
+          </p>
+          <p class="fr-line">
+            This site shows a single ad at the bottom of the screen to support free access.
+            Advertising cookies may be set by Google AdSense.
+          </p>
+          <p class="fr-legal-row">
+            <a href="legal.html" target="_blank" rel="noopener noreferrer" class="fr-legal-link">
+              Full Privacy &amp; Legal details &#8594;
+            </a>
+          </p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="modal-footer-btn fr-accept-btn" id="btn-first-run-accept">Got it &mdash; Start Culling</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       Output / Export Modal
+  ═══════════════════════════════════════════════════════════════════ -->
+  <div id="output-modal" class="modal-overlay" hidden role="dialog" aria-label="Export options" aria-modal="true">
+    <div class="modal-box">
+
+      <div class="modal-header">
+        <span class="modal-title">Export Photos</span>
+        <button class="modal-close" id="btn-output-close" title="Close">&#10005;</button>
+      </div>
+
+      <div class="modal-body">
+
+        <!-- Which photos -->
+        <div class="modal-section">
+          <div class="modal-row">
+            <label class="modal-label" for="export-min-stars">Export photos rated</label>
+            <select id="export-min-stars" class="modal-select">
+              <option value="1">1 star and up</option>
+              <option value="2">2 stars and up</option>
+              <option value="3">3 stars and up</option>
+              <option value="4" selected>4 stars and up</option>
+              <option value="5">5 stars only</option>
+            </select>
+            <span id="export-count-label" class="modal-count">— photos</span>
+          </div>
+        </div>
+
+        <!-- Rename copies -->
+        <div class="modal-section">
+          <div class="modal-section-header">Rename copies (optional)</div>
+          <label class="modal-radio">
+            <input type="radio" name="rename-mode" value="none" checked>
+            Keep original filenames
+          </label>
+          <label class="modal-radio">
+            <input type="radio" name="rename-mode" value="stars">
+            Add star rating prefix
+            <span class="modal-example">(e.g. 4star_DSCF1234.RAF)</span>
+          </label>
+          <label class="modal-radio">
+            <input type="radio" name="rename-mode" value="sequence">
+            Numbered sequence &nbsp;
+            <input type="text" id="rename-prefix" placeholder="Prefix, e.g. Wedding" maxlength="40" class="rename-prefix-input">
+            <span class="modal-example" id="rename-seq-preview"></span>
+          </label>
+        </div>
+
+        <!-- Export method -->
+        <div class="modal-section">
+          <div class="modal-section-header">Export method</div>
+          <div id="export-buttons"></div>
+        </div>
+
+        <!-- Progress bar -->
+        <div id="export-progress-area" class="modal-section" hidden>
+          <div class="export-bar-wrap"><div class="export-bar" id="export-bar"></div></div>
+          <div id="export-bar-label" class="export-bar-label">Preparing…</div>
+        </div>
+
+        <!-- Result message -->
+        <div id="export-result-area" class="export-result" hidden></div>
+
+      </div><!-- .modal-body -->
+
+      <div class="modal-footer">
+        <button class="modal-footer-btn" id="btn-output-done">Done</button>
+      </div>
+
+    </div><!-- .modal-box -->
+  </div>
+
+
+  <script src="js/app.js" defer></script>
+</body>
+</html>

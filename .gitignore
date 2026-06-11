@@ -1,0 +1,32 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Node (not used, but defensive)
+node_modules/
+
+# Logs
+*.log
+
+# Internal project docs (spec PDF — not for public repo)
+Free Photo Culler Program Specs.pdf
+
+# Claude Code session data
+.claude/
+
+# Local test artifacts / personal photos — never commit RAF files
+*.RAF
+*.raf
+*.CR2
+*.cr2
+*.NEF
+*.nef
+*.ARW
+*.arw
