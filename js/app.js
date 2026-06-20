@@ -3,8 +3,15 @@
 'use strict';
 
 // ── Constants ────────────────────────────────────────────────────────────────
-const WORKER_COUNT   = 4;
-const RAF_EXTENSIONS = ['.raf'];
+const WORKER_COUNT         = 4;
+// Every supported photo type. RAF = Fujifilm RAW (embedded-JPEG extraction);
+// JPG/JPEG = the file IS the image (loaded directly). Matching is case-insensitive.
+const SUPPORTED_EXTENSIONS = ['.raf', '.jpg', '.jpeg'];
+
+function isSupportedFile(name) {
+  const n = (name || '').toLowerCase();
+  return SUPPORTED_EXTENSIONS.some(ext => n.endsWith(ext));
+}
 
 // ── Worker source (inlined as blob URL — file:// null-origin workaround) ─────
 // worker.js on disk is the canonical readable copy; this string is the runtime
@@ -29,10 +36,21 @@ self.onmessage = async function ({ data }) {
   }
 };
 
-// ── RAF JPEG extraction ───────────────────────────────────────────────────────
+// ── JPEG acquisition ──────────────────────────────────────────────────────────
+// JPG/JPEG: the file IS the image — read its bytes directly, no RAF decoding.
+// RAF: extract the embedded JPEG preview (see extractRafJpeg).
+async function extractJpeg(file) {
+  const name = (file.name || '').toLowerCase();
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) {
+    return new Uint8Array(await file.arrayBuffer());
+  }
+  return extractRafJpeg(file);
+}
+
+// ── RAF embedded-JPEG extraction ──────────────────────────────────────────────
 // Reads only the 108-byte RAF header to find the JPEG offset,
 // then slices just that chunk — never reads raw sensor data.
-async function extractJpeg(file) {
+async function extractRafJpeg(file) {
   const hdrBuf = await file.slice(0, 108).arrayBuffer();
   const hdr    = new DataView(hdrBuf);
   if (readAscii(hdr, 0, 15).startsWith('FUJIFILMCCD-RAW')) {
@@ -280,11 +298,11 @@ async function openFolder() {
       const files = [];
       for await (const entry of dir.values()) {
         if (entry.kind !== 'file') continue;
-        if (!RAF_EXTENSIONS.some(ext => entry.name.toLowerCase().endsWith(ext))) continue;
+        if (!isSupportedFile(entry.name)) continue;
         files.push(await entry.getFile());
       }
       files.sort((a, b) => a.name.localeCompare(b.name));
-      if (!files.length) { showBanner('No RAF files found in that folder.'); return; }
+      if (!files.length) { showBanner('No supported photos found in that folder (RAF, JPG).'); return; }
       loadFiles(files, dir.name);
     } catch (err) { if (err.name !== 'AbortError') console.error(err); }
   } else {
@@ -292,12 +310,12 @@ async function openFolder() {
     const input    = document.createElement('input');
     input.type     = 'file';
     input.multiple = true;
-    input.accept   = '.raf,.RAF';
+    input.accept   = '.raf,.RAF,.jpg,.JPG,.jpeg,.JPEG,image/jpeg';
     input.onchange = () => {
       const files = Array.from(input.files)
-        .filter(f => RAF_EXTENSIONS.some(e => f.name.toLowerCase().endsWith(e)))
+        .filter(f => isSupportedFile(f.name))
         .sort((a, b) => a.name.localeCompare(b.name));
-      if (!files.length) { showBanner('No RAF files selected.'); return; }
+      if (!files.length) { showBanner('No supported photos selected (RAF, JPG).'); return; }
       loadFiles(files, 'selected-files');
     };
     input.click();
@@ -315,13 +333,13 @@ function handleDrop(e) {
     const entry = item.webkitGetAsEntry?.();
     if (!entry) continue;
     if (entry.isDirectory) proms.push(collectDir(entry, files));
-    else if (RAF_EXTENSIONS.some(ext => entry.name.toLowerCase().endsWith(ext))) {
+    else if (isSupportedFile(entry.name)) {
       const f = item.getAsFile(); if (f) files.push(f);
     }
   }
   Promise.all(proms).then(() => {
     files.sort((a, b) => a.name.localeCompare(b.name));
-    if (!files.length) { showBanner('No RAF files in dropped folder.'); return; }
+    if (!files.length) { showBanner('No supported photos in dropped folder (RAF, JPG).'); return; }
     loadFiles(files, 'dropped-folder');
   });
 }
@@ -332,7 +350,7 @@ function collectDir(dir, out) {
     const read = () => rd.readEntries(entries => {
       if (!entries.length) { res(); return; }
       Promise.all(entries.map(e =>
-        e.isFile && RAF_EXTENSIONS.some(ext => e.name.toLowerCase().endsWith(ext))
+        e.isFile && isSupportedFile(e.name)
           ? new Promise(r => e.getFile(f => { out.push(f); r(); }, r))
           : Promise.resolve()
       )).then(read);
@@ -1262,14 +1280,14 @@ function buildExportButtons() {
 
   if (hasFsapi) {
     addExportBtn(container, 'Copy to Selects Folder',
-      'Copies original RAW files to a "Selects" subfolder you choose — originals untouched',
+      'Copies original photo files to a "Selects" subfolder you choose — originals untouched',
       true, () => runExportCopy());
   }
 
   addExportBtn(container, 'Download as ZIP',
     hasFsapi
-      ? 'Bundles selected RAW files — use folder copy above for large exports'
-      : 'Bundles selected RAW files into a single .zip (warn: large selections = large files)',
+      ? 'Bundles selected photo files — use folder copy above for large exports'
+      : 'Bundles selected photo files into a single .zip (warn: large selections = large files)',
     false, () => runExportZip());
 
   addExportBtn(container, 'Download filename list (.txt)',

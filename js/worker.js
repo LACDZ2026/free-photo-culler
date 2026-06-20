@@ -1,5 +1,6 @@
-// RAF JPEG extraction Web Worker.
-// Reads only the embedded JPEG preview — never decodes RAW sensor data.
+// Photo preview Web Worker.
+// RAF: reads only the embedded JPEG preview — never decodes RAW sensor data.
+// JPG/JPEG: the file IS the image — its bytes are used directly.
 // Two modes: 'thumb' (downscaled ~240px wide) and 'full' (original JPEG bytes).
 
 self.onmessage = async function ({ data }) {
@@ -19,6 +20,17 @@ self.onmessage = async function ({ data }) {
   }
 };
 
+// ── JPEG acquisition ──────────────────────────────────────────────────────────
+// JPG/JPEG: the file IS the image — return its raw bytes (no RAF decoding).
+// RAF: extract the embedded JPEG preview (see extractRafJpeg).
+async function extractJpeg(file) {
+  const name = (file.name || '').toLowerCase();
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) {
+    return new Uint8Array(await file.arrayBuffer());
+  }
+  return extractRafJpeg(file);
+}
+
 // ── RAF parser ──────────────────────────────────────────────────────────────
 // Fujifilm RAF header layout:
 //   0x00 (0)  : "FUJIFILMCCD-RAW " — 16-byte magic
@@ -27,7 +39,7 @@ self.onmessage = async function ({ data }) {
 //   0x54 (84) : Embedded JPEG offset from file start — uint32 BE
 //   0x58 (88) : Embedded JPEG byte length — uint32 BE
 
-async function extractJpeg(file) {
+async function extractRafJpeg(file) {
   // Read only the 108-byte header first (no need to read the full RAW file).
   const hdrBuf = await file.slice(0, 108).arrayBuffer();
   const hdr    = new DataView(hdrBuf);
