@@ -291,6 +291,7 @@ body {
   transform-origin: center center;
   transition: transform 0.12s ease;
   will-change: transform;
+  image-orientation: from-image; /* honor EXIF rotation on the main preview */
 }
 
 /* Star rating bar */
@@ -468,6 +469,7 @@ body {
   object-fit: contain;
   display: block;
   min-height: 0;
+  image-orientation: from-image;
   transform-origin: center center;
   transition: transform 0.15s ease;
 }
@@ -637,6 +639,7 @@ body {
   flex-shrink: 0;
   object-fit: cover;
   display: block;
+  image-orientation: from-image; /* honor EXIF rotation, incl. full-JPEG fallback thumbs */
 }
 .thumb-stars {
   display: flex;
@@ -719,6 +722,34 @@ body {
 }
 #btn-exit-fullscreen:hover { background: rgba(255,255,255,0.2); }
 
+/* Brighten toggle — sits left of the exit control, no overlap */
+#btn-fs-brighten {
+  position: fixed;
+  top: 14px; right: 62px;
+  background: rgba(255,255,255,0.1);
+  border: 1px solid rgba(255,255,255,0.2);
+  color: #fff;
+  border-radius: 50%;
+  width: 34px; height: 34px;
+  font-size: 17px;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  z-index: 1001;
+  transition: background 0.15s, box-shadow 0.15s;
+}
+#btn-fs-brighten:hover { background: rgba(255,255,255,0.2); }
+/* Active state — obviously "on" */
+#btn-fs-brighten.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 10px 1px rgba(255, 200, 80, 0.55);
+}
+
+/* View-only brightness boost. Purely a display filter on the shown JPEG —
+   never modifies, re-encodes, or affects the original file or what export copies. */
+#fullscreen-carousel.brighten .fs-slide img { filter: brightness(1.6); }
+
 /* Left/right nav arrows */
 .fs-nav-btn {
   position: fixed;
@@ -772,6 +803,7 @@ body {
   display: block;
   pointer-events: none;
   border-radius: 3px;
+  image-orientation: from-image;
 }
 
 /* Offset classes: d=delta from current (0=current, negative=before, positive=after)

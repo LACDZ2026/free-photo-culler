@@ -13,6 +13,10 @@ function isSupportedFile(name) {
   return SUPPORTED_EXTENSIONS.some(ext => n.endsWith(ext));
 }
 
+// 1×1 transparent GIF — used as an empty <img> source so the browser never shows
+// a broken-image icon while a preview is still loading or has been cleared.
+const TRANSPARENT_PX = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 // ── Worker source (inlined as blob URL — file:// null-origin workaround) ─────
 // worker.js on disk is the canonical readable copy; this string is the runtime
 // version. Keep them in sync when editing the extraction or EXIF logic.
@@ -28,11 +32,20 @@ self.onmessage = async function ({ data }) {
       const exif = parseExif(jpegBytes);
       self.postMessage({ id, mode, workerIdx, blob: fullBlob, exif });
     } else {
-      const thumbBlob = await downscale(fullBlob, 240);
-      self.postMessage({ id, mode, workerIdx, blob: thumbBlob });
+      try {
+        const thumbBlob = await downscale(fullBlob, 240);
+        self.postMessage({ id, mode, workerIdx, blob: thumbBlob });
+      } catch (decodeErr) {
+        // createImageBitmap/OffscreenCanvas failed (transient OOM, unusual encoding,
+        // very large dimensions). Hand the full JPEG to the main thread to render
+        // directly via <img> — the browser decoder is more lenient and applies EXIF
+        // orientation. Never a permanent ERR just because downscale failed here.
+        self.postMessage({ id, mode, workerIdx, blob: fullBlob, fallback: true,
+                           error: String(decodeErr && decodeErr.message || decodeErr) });
+      }
     }
   } catch (err) {
-    self.postMessage({ id, mode, workerIdx, error: String(err) });
+    self.postMessage({ id, mode, workerIdx, error: String(err && err.message || err) });
   }
 };
 
@@ -198,12 +211,14 @@ const state = {
   compareSet:       new Set(),
   compareZooms:     {},
   pendingKeys:      new Set(),
+  retryCounts:      {},      // `${id}:${mode}` -> attempts, for transient-failure retry
   previewZoom:      1.0,
   panX:             0,
   panY:             0,
   stripZoom:        7,
   infoOpen:         false,
   inFullscreen:     false,
+  brighten:         false,   // fullscreen view-only brightness boost (non-destructive)
   lastCheckedThumb: null,
 };
 
@@ -246,23 +261,61 @@ function drainQueue() {
   }
 }
 
-function handleWorkerResult({ id, mode, blob, exif, error }) {
+function markThumbError(id, reason) {
+  const name = state.files[id]?.name || `#${id}`;
+  console.error(`Photo Culler: preview failed for "${name}" — ${reason || 'undecodable image'}`);
+  const slot = document.querySelector(`.thumb-slot[data-file-index="${id}"]`);
+  if (!slot) return;
+  let ph = slot.querySelector('.thumb-placeholder');
+  if (!ph) { // placeholder was removed when we optimistically showed the image
+    ph = document.createElement('div');
+    ph.className = 'thumb-placeholder';
+    slot.appendChild(ph);
+  }
+  ph.textContent = 'ERR';
+  ph.title = String(reason || '');
+}
+
+function handleWorkerResult({ id, mode, blob, exif, error, fallback }) {
   state.pendingKeys.delete(`${id}:${mode}`);
-  if (error) {
-    const slot = document.querySelector(`.thumb-slot[data-file-index="${id}"]`);
-    const ph   = slot?.querySelector('.thumb-placeholder');
-    if (ph) ph.textContent = 'ERR';
+
+  // Genuine extraction failure (not a recoverable downscale-fallback). Retry once
+  // for transient causes (e.g. memory contention across the worker pool) before
+  // surfacing the real error to the console.
+  if (error && !fallback) {
+    const rk    = `${id}:${mode}`;
+    const tries = state.retryCounts[rk] || 0;
+    if (tries < 1) {
+      state.retryCounts[rk] = tries + 1;
+      console.warn(`Photo Culler: retrying ${mode} for "${state.files[id]?.name || id}" — ${error}`);
+      enqueue(id, mode, 'high');
+      return;
+    }
+    if (mode === 'thumb') markThumbError(id, error);
+    else console.error(`Photo Culler: full preview failed for "${state.files[id]?.name || id}" — ${error}`);
     return;
   }
+
   const url = URL.createObjectURL(blob);
   if (mode === 'thumb') {
+    // `fallback` means the worker couldn't downscale and sent the FULL JPEG instead;
+    // the browser renders it directly (and applies EXIF orientation). Verify it
+    // actually decodes — only mark ERR if even the full image won't render.
+    if (fallback) {
+      console.warn(`Photo Culler: thumbnail downscale failed for "${state.files[id]?.name || id}" — using full image. (${error})`);
+    }
     state.thumbUrls[id] = url;
     const slot = document.querySelector(`.thumb-slot[data-file-index="${id}"]`);
     if (slot) {
-      const img   = slot.querySelector('.thumb-img');
-      img.src     = url;
-      img.hidden  = false;
-      slot.querySelector('.thumb-placeholder')?.remove();
+      const img    = slot.querySelector('.thumb-img');
+      img.onload   = () => { img.hidden = false; slot.querySelector('.thumb-placeholder')?.remove(); };
+      img.onerror  = () => {
+        URL.revokeObjectURL(url);
+        delete state.thumbUrls[id];
+        img.hidden = true;
+        markThumbError(id, error || 'image failed to render');
+      };
+      img.src = url;
     }
     // Fill any pending mini-strip images for this file.
     document.querySelectorAll(`.mini-pending[data-file-index="${id}"]`).forEach(el => {
@@ -365,6 +418,7 @@ function loadFiles(files, folderName) {
   Object.values(state.fullUrls).forEach(URL.revokeObjectURL);
   extractQueue.length = 0;
   state.pendingKeys.clear();
+  state.retryCounts = {};
   state.compareSet.clear();
   state.compareZooms = {};
   state.lastCheckedThumb = null;
@@ -569,7 +623,7 @@ function showMainPreviewState(fileIndex) {
     previewImg.style.filter = 'blur(1px)';
     previewImg.style.transform = '';
   } else {
-    previewImg.src = '';
+    previewImg.src = TRANSPARENT_PX;   // avoid broken-image icon while loading
     previewImg.style.filter = '';
   }
   if (state.infoOpen) refreshInfoPanel();
@@ -577,14 +631,28 @@ function showMainPreviewState(fileIndex) {
 
 function applyFullPreview(fileIndex) {
   if (fileIndex !== state.currentFileIndex) return;
-  const img         = document.getElementById('preview-img');
+  const img = document.getElementById('preview-img');
+  img.onerror = () => {
+    img.onerror = null;
+    // Full JPEG wouldn't render — fall back to the thumbnail rather than a broken
+    // icon, and surface the real failure to the console.
+    if (state.thumbUrls[fileIndex]) {
+      img.src = state.thumbUrls[fileIndex];
+      img.style.filter = 'blur(1px)';
+    } else {
+      img.src = TRANSPARENT_PX;
+    }
+    console.error(`Photo Culler: main preview failed to decode "${state.files[fileIndex]?.name || fileIndex}".`);
+  };
   img.src           = state.fullUrls[fileIndex];
   img.style.filter  = '';
   applyZoom();
 }
 
 function clearMainPreview() {
-  document.getElementById('preview-img').src = '';
+  const img = document.getElementById('preview-img');
+  img.onerror = null;
+  img.src = TRANSPARENT_PX;
   document.getElementById('image-filename').textContent = '';
   updateMainStars(0);
 }
@@ -945,6 +1013,21 @@ function exitFullscreen() {
   document.getElementById('fullscreen-overlay').hidden = true;
 }
 
+// View-only brightness boost. Persists across navigation within the fullscreen
+// session so the user can scan a run of dark shots without re-toggling. CSS-only —
+// never touches file bytes, EXIF, or what export copies.
+function toggleBrighten() {
+  state.brighten = !state.brighten;
+  applyBrightenState();
+}
+
+function applyBrightenState() {
+  document.getElementById('fullscreen-carousel').classList.toggle('brighten', state.brighten);
+  const btn = document.getElementById('btn-fs-brighten');
+  btn.classList.toggle('active', state.brighten);
+  btn.setAttribute('aria-pressed', String(state.brighten));
+}
+
 function renderFullscreenCarousel() {
   const carousel = document.getElementById('fullscreen-carousel');
   carousel.innerHTML = '';
@@ -989,6 +1072,7 @@ function renderFullscreenCarousel() {
 
   updateFullscreenRating();
   updateFsComparePanel();
+  applyBrightenState();
 }
 
 function updateFullscreenRating() {
@@ -1033,6 +1117,7 @@ document.addEventListener('keydown', e => {
     case '-': case '_': adjustZoom(-0.25); break;
     case '0':           resetZoom();       break;
     case 'i': case 'I': if (!state.inFullscreen) toggleInfoPanel(); break;
+    case 'b': case 'B': if (state.inFullscreen) toggleBrighten(); break;
     case 'f': case 'F':
     case ' ':
       e.preventDefault();
@@ -1664,6 +1749,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-info')           .addEventListener('click', toggleInfoPanel);
   document.getElementById('btn-fullscreen')     .addEventListener('click', enterFullscreen);
   document.getElementById('btn-exit-fullscreen').addEventListener('click', exitFullscreen);
+  document.getElementById('btn-fs-brighten')     .addEventListener('click', toggleBrighten);
   document.getElementById('btn-fs-prev')        .addEventListener('click', () => { navigate(-1); });
   document.getElementById('btn-fs-next')        .addEventListener('click', () => { navigate(+1); });
 

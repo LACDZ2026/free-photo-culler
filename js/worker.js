@@ -12,11 +12,17 @@ self.onmessage = async function ({ data }) {
     if (mode === 'full') {
       self.postMessage({ id, mode, workerIdx, blob: fullBlob });
     } else {
-      const thumbBlob = await downscale(fullBlob, 240);
-      self.postMessage({ id, mode, workerIdx, blob: thumbBlob });
+      try {
+        const thumbBlob = await downscale(fullBlob, 240);
+        self.postMessage({ id, mode, workerIdx, blob: thumbBlob });
+      } catch (decodeErr) {
+        // Downscale failed — fall back to the full JPEG, rendered on the main thread.
+        self.postMessage({ id, mode, workerIdx, blob: fullBlob, fallback: true,
+                           error: String(decodeErr && decodeErr.message || decodeErr) });
+      }
     }
   } catch (err) {
-    self.postMessage({ id, mode, workerIdx, error: String(err) });
+    self.postMessage({ id, mode, workerIdx, error: String(err && err.message || err) });
   }
 };
 
